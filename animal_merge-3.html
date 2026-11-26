@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Animal Merge</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#f3f8ed;--green:#4d9b61;--dark:#244b35;--card:#fff;--gold:#ffd166}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:linear-gradient(160deg,#e8f7df,#f9f4dc);color:var(--dark);min-height:100vh}
+.app{max-width:520px;margin:auto;padding:16px 14px 28px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+h1{font-size:25px;margin:0}.subtitle{font-size:12px;opacity:.7}
+.coins{background:#fff;border-radius:18px;padding:9px 13px;font-weight:800;box-shadow:0 3px 12px #294b3514}
+.panel{background:#ffffffb8;border:1px solid #ffffff;border-radius:22px;padding:14px;margin:12px 0;box-shadow:0 5px 18px #294b3510}
+.topline{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-weight:800}
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.cell{aspect-ratio:1;border:2px dashed #b9d3b2;border-radius:17px;background:#f7fbf2;display:flex;align-items:center;justify-content:center;font-size:36px;position:relative;cursor:pointer;user-select:none;transition:transform .12s,background .12s}
+.cell.filled{border:2px solid #d9e9d1;background:white;box-shadow:0 3px 8px #244b3510}
+.cell.selected{outline:3px solid var(--gold);transform:scale(1.04)}
+.level{position:absolute;bottom:4px;right:6px;font-size:10px;font-weight:800;background:#e8f3e2;border-radius:8px;padding:2px 5px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{border:0;border-radius:15px;padding:13px 10px;font-size:15px;font-weight:800;background:var(--green);color:white;cursor:pointer;box-shadow:0 4px 0 #347447}
+button:active{transform:translateY(2px);box-shadow:0 2px 0 #347447}
+button.secondary{background:#fff;color:var(--dark);box-shadow:0 4px 0 #dce8d5}
+button:disabled{opacity:.45;cursor:not-allowed}
+.hint{font-size:12px;line-height:1.4;opacity:.75;margin:10px 2px 0}
+.collection{display:flex;gap:8px;overflow-x:auto;padding:3px 1px}
+.animal{min-width:70px;text-align:center;background:#fff;border-radius:14px;padding:8px 5px;font-size:25px}
+.animal small{display:block;font-size:10px;color:#52705a;margin-top:2px}
+.notice{text-align:center;min-height:22px;font-size:13px;font-weight:700;color:#36774a;margin:8px 0}
+footer{text-align:center;font-size:11px;opacity:.55;margin-top:15px}
+</style>
+</head>
+<body>
+<div class="app">
+<header><div><h1>🐾 Animal Merge</h1><div class="subtitle">Объединяй питомцев и открывай эволюции!</div></div><div class="coins">🪙 <span id="coins">100</span></div></header>
+<div class="panel">
+ <div class="topline"><span>🌿 Твоя поляна</span><span id="count">2 / 16</span></div>
+ <div class="board" id="board"></div>
+ <div class="notice" id="notice">Выбери двух одинаковых животных!</div>
+ <div class="actions">
+  <button id="buy">🐾 Купить · 30 🪙</button>
+  <button class="secondary" id="merge">🔀 Объединить</button>
+  <button class="secondary" id="sell">💰 Продать выбранное</button>
+  <button class="secondary" id="collect">🎁 Забрать доход</button>
+ </div>
+ <div class="hint" id="income">Твои животные приносят монеты со временем.</div>
+ <div class="hint">Нажми на двух одинаковых животных одного уровня, затем «Объединить». Можно также перетащить одного питомца на такого же.</div>
+</div>
+<div class="panel">
+ <div class="topline"><span>📖 Открытые виды</span><span id="best">Уровень 1</span></div>
+ <div class="collection" id="collection"></div>
+</div>
+<footer>Прогресс сохраняется на этом устройстве.</footer>
+</div>
+<script>
+const animals=[
+ {name:"Мышь",emoji:"🐭"},{name:"Кролик",emoji:"🐰"},{name:"Кот",emoji:"🐱"},
+ {name:"Лиса",emoji:"🦊"},{name:"Волк",emoji:"🐺"},{name:"Лев",emoji:"🦁"},
+ {name:"Тигр",emoji:"🐯"},{name:"Панда",emoji:"🐼"},{name:"Единорог",emoji:"🦄"}
+];
+const SIZE=16;
+let state=JSON.parse(localStorage.getItem("animalMergeSave")||"null")||{coins:100,slots:[0,0,...Array(14).fill(null)],unlocked:1,lastClaim:Date.now()};
+if(!state.lastClaim) state.lastClaim=Date.now();
+let selected=[];
+const $=id=>document.getElementById(id);
+function save(){localStorage.setItem("animalMergeSave",JSON.stringify(state))}
+function message(t){$("notice").textContent=t}
+function incomePerMinute(){
+ return state.slots.reduce((sum,v)=>sum+(v===null?0:(v+1)*2),0);
+}
+function pendingIncome(){
+ return Math.floor((Date.now()-state.lastClaim)/60000*incomePerMinute());
+}
+function render(){
+ $("coins").textContent=state.coins;$("count").textContent=state.slots.filter(x=>x!==null).length+" / 16";
+ $("best").textContent="Уровень "+state.unlocked;
+ $("income").textContent="Доход: "+incomePerMinute()+" 🪙/мин · Накоплено: "+pendingIncome()+" 🪙";
+ const board=$("board");board.innerHTML="";
+ state.slots.forEach((v,i)=>{
+  const el=document.createElement("div");el.className="cell"+(v!==null?" filled":"")+(selected.includes(i)?" selected":"");
+  el.innerHTML=v===null?"":animals[v].emoji+'<span class="level">Ур. '+(v+1)+'</span>';
+  el.addEventListener("click",()=>tap(i));
+  el.draggable=v!==null;
+  el.addEventListener("dragstart",e=>e.dataTransfer.setData("text/plain",i));
+  el.addEventListener("dragover",e=>e.preventDefault());
+  el.addEventListener("drop",e=>{e.preventDefault();mergeSlots(Number(e.dataTransfer.getData("text/plain")),i)});
+  board.appendChild(el);
+ });
+ const col=$("collection");col.innerHTML="";
+ animals.forEach((a,i)=>{if(i<state.unlocked)col.innerHTML+=`<div class="animal">${a.emoji}<small>${a.name}</small></div>`});
+ $("merge").disabled=selected.length!==2;
+ $("buy").disabled=state.coins<30||!state.slots.includes(null);
+ $("sell").disabled=selected.length!==1;
+ $("collect").disabled=pendingIncome()<1;
+}
+function tap(i){
+ if(state.slots[i]===null){selected=[];message("Это пустая клетка. Купи нового питомца!");render();return}
+ if(selected.includes(i)){selected=selected.filter(x=>x!==i)}
+ else if(selected.length<2)selected.push(i);
+ else selected=[i];
+ if(selected.length===2){
+  const [a,b]=selected;
+  if(state.slots[a]===state.slots[b])message("Отлично! Нажми «Объединить» ✨");
+  else message("Нужны два одинаковых животных одного уровня.");
+ }else message("Выбери ещё одного такого же питомца.");
+ render();
+}
+function mergeSlots(a,b){
+ if(a===b||state.slots[a]===null||state.slots[a]!==state.slots[b]){message("Объединять можно только двух одинаковых питомцев!");return}
+ const level=state.slots[a];
+ if(level>=animals.length-1){message("Это максимальный уровень!");return}
+ state.slots[a]=null;state.slots[b]=level+1;state.coins+=15;
+ state.unlocked=Math.max(state.unlocked,level+2);
+ selected=[];save();render();message("🎉 Новая эволюция: "+animals[level+1].name+"! +15 монет");
+}
+$("merge").addEventListener("click",()=>{if(selected.length===2)mergeSlots(selected[0],selected[1])});
+$("buy").addEventListener("click",()=>{
+ const empty=state.slots.indexOf(null);
+ if(empty<0){message("Поляна заполнена! Сначала объедини питомцев.");return}
+ if(state.coins<30){message("Не хватает монет.");return}
+ state.coins-=30;state.slots[empty]=0;selected=[];save();render();message("🐭 Новая мышка появилась на поляне!");
+});
+$("sell").addEventListener("click",()=>{
+ if(selected.length!==1){message("Сначала выбери одно животное.");return}
+ const i=selected[0], level=state.slots[i];
+ if(level===null)return;
+ const price=15*(level+1);
+ state.slots[i]=null;state.coins+=price;selected=[];save();render();
+ message("💰 "+animals[level].name+" продано за "+price+" монет!");
+});
+$("collect").addEventListener("click",()=>{
+ const earned=pendingIncome();
+ if(earned<1){message("Доход ещё накапливается. Загляни чуть позже!");return}
+ state.coins+=earned;state.lastClaim=Date.now();save();render();
+ message("🎁 Ты забрал(а) "+earned+" монет!");
+});
+setInterval(()=>{render()},5000);
+render();
+if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor("#e8f7df");}
+</script>
+</body>
+</html>
